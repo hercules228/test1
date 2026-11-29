@@ -2,25 +2,29 @@
 --                    Pearl Hub | YBA Edition
 -- ==========================================================
 
+-- 👇 ФРАЗА ПРИ ЗАГРУЗКЕ 👇
+local player = game:GetService("Players").LocalPlayer
+task.spawn(function()
+    task.wait(1) -- Ждем, чтобы игра успела прогрузиться
+    player:Chat("hi my name is tom pearl and i will eat my own diarea right now")
+end)
+-- 👆 КОНЕЦ ФРАЗЫ 👆
+
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 local Players = game:GetService("Players")
-local player = Players.LocalPlayer
 local Workspace = game:GetService("Workspace")
-local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local VirtualUser = game:GetService("VirtualUser")
+local RunService = game:GetService("RunService")
 
 -- Переменные
 local farming = false
-local autoSellEnabled = false
+local autoSellEnabled = true
 local sellThreshold = 25
 local currentItemCount = 0
 local selectedItems = {}
+local shitModeEnabled = false
 
--- Черный список (Конфеты, которые мы игнорируем)
 local blacklist = {"Blue Candy", "Green Candy", "Yellow Candy", "Red Candy", "Blue candy", "Green candy", "Yellow candy", "Red candy"}
-
--- Список предметов (только основные ценные)
 local allItems = {
     "Mysterious Arrow", "Rokakaka", "Pure Rokakaka", "Lucky Arrow", "Requiem Arrow",
     "Rib Cage of The Saint's Corpse", "Left Arm of the Saint's Corpse", "Heart of the Saint's Corpse", "Pelvis of the Saint's Corpse",
@@ -28,7 +32,7 @@ local allItems = {
     "Steel Ball", "Clackers", "Quinton's Glove", "Ancient Scroll", "Gold Coin", "Diamond", "DIO's Diary", "Stand Disc", "Vampire Mask", "Gold Umbrella", "Christmas Present", "DIO's Bone", "Jotaro's Disc", "Green Baby"
 }
 
--- Создаем красивое окно
+-- Окно
 local Window = Rayfield:CreateWindow({
    Name = "Pearl Hub | YBA",
    LoadingTitle = "Загрузка Pearl Hub...",
@@ -38,7 +42,7 @@ local Window = Rayfield:CreateWindow({
 })
 
 local FarmTab = Window:CreateTab("Auto Farm", 4483362458)
-local MiscTab = Window:CreateTab("Misc", 4483362460)
+local ShitTab = Window:CreateTab("Shit Mode", 4483362460)
 
 -- ==================== ЛОГИКА ====================
 
@@ -47,7 +51,7 @@ local function isBlacklisted(name)
     return false
 end
 
--- Безопасный сбор через TweenService (плавно)
+-- Сбор предмета
 local function collectItem(item)
     local char = player.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then return false end
@@ -56,25 +60,16 @@ local function collectItem(item)
     local part = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
     if not part then return false end
     
-    -- Плавное перемещение к предмету (скорость 200 studs/сек)
-    local targetCF = part.CFrame - Vector3.new(0, 10, 0)
-    local dist = (targetCF.Position - hrp.Position).Magnitude
-    local duration = math.max(dist / 200, 0.1)
+    local dist = (part.Position - hrp.Position).Magnitude
+    if dist > 150 then return false end
     
-    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
-    local tween = TweenService:Create(hrp, tweenInfo, {CFrame = targetCF})
-    tween:Play()
-    tween.Completed:Wait()
-    
-    -- Обнуляем скорость, чтобы не улететь
-    hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
-    
-    -- Собираем
+    hrp.CFrame = part.CFrame - Vector3.new(0, 5, 0)
     task.wait(0.1)
+    
     local prompt = item:FindFirstChild("ProximityPrompt")
     if prompt then
         pcall(function() fireproximityprompt(prompt, 0) end)
-        task.wait(0.2)
+        task.wait(0.15)
         return true
     end
     return false
@@ -100,7 +95,7 @@ local function getNearestItem()
             local itemName = prompt.ObjectText
             if not isBlacklisted(itemName) then
                 local dist = (part.Position - hrp.Position).Magnitude
-                if (#selectedItems == 0 or table.find(selectedItems, itemName)) and dist < minDist then
+                if dist < 150 and (#selectedItems == 0 or table.find(selectedItems, itemName)) and dist < minDist then
                     minDist = dist
                     nearest = item
                 end
@@ -110,35 +105,26 @@ local function getNearestItem()
     return nearest
 end
 
--- Продажа предметов
+-- Продажа
 local function sellItems()
     local seller = Workspace:FindFirstChild("ShiftPlox", true)
     if seller and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
         local root = seller:FindFirstChild("HumanoidRootPart") or seller:FindFirstChild("Head")
         if root then
-            -- Плавно летим к продавцу
             local hrp = player.Character.HumanoidRootPart
-            local targetCF = CFrame.new(root.Position + Vector3.new(0, 3, 0))
-            local dist = (targetCF.Position - hrp.Position).Magnitude
-            local duration = math.max(dist / 200, 0.1)
-            
-            local tween = TweenService:Create(hrp, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = targetCF})
-            tween:Play()
-            tween.Completed:Wait()
-            
+            hrp.CFrame = CFrame.new(root.Position + Vector3.new(0, 3, 0))
             task.wait(0.5)
-            -- Прожимаем все кнопки у продавца
             for _, prompt in pairs(seller:GetDescendants()) do
                 if prompt:IsA("ProximityPrompt") then
                     pcall(function() fireproximityprompt(prompt, 0) end)
-                    task.wait(0.2)
+                    task.wait(0.1)
                 end
             end
         end
     end
 end
 
--- Anti-AFK (защита от вылета)
+-- Anti-AFK
 VirtualUser:CaptureController()
 VirtualUser:ClickButton2(Vector2.new())
 task.spawn(function()
@@ -201,20 +187,33 @@ FarmTab:CreateToggle({
    Callback = function(Value) autoSellEnabled = Value end,
 })
 
-MiscTab:CreateToggle({
-   Name = "Anti-AFK (Keep Alive)",
-   CurrentValue = true,
-   Flag = "AntiAfk",
-   Callback = function(Value)
-       -- (Уже встроено в цикл, но можно оставить для галочки)
-   end,
+-- ==================== SHIT MODE ====================
+ShitTab:CreateToggle({
+   Name = "Shit Mode (Spam Chat)",
+   CurrentValue = false,
+   Flag = "ShitMode",
+   Callback = function(Value) shitModeEnabled = Value end,
 })
+
+local shitPhrases = {
+    "Я обосрался", "Говно!", "Кто пукнул?", "Пахнет жопой", "Я в штаны наложил", "Дерьмо летит", "Какашка", "У меня понос", "Срачка", "Фу, воняет"
+}
+
+task.spawn(function()
+    while task.wait(1) do
+        if shitModeEnabled then
+            local phrase = shitPhrases[math.random(1, #shitPhrases)]
+            game:GetService("ReplicatedStorage").DefaultChatSystemChatEvents.SayMessageRequest:FireServer(phrase, "All")
+        end
+    end
+end)
 
 -- Восстанавливаем сохраненные настройки
 selectedItems = Rayfield.Flags.SelectedItems or {}
 sellThreshold = Rayfield.Flags.SellLimit or 25
 farming = Rayfield.Flags.AutoFarm or false
 autoSellEnabled = Rayfield.Flags.AutoSell ~= false
+shitModeEnabled = Rayfield.Flags.ShitMode or false
 
 -- ==================== ГЛАВНЫЙ ЦИКЛ ====================
 task.spawn(function()
@@ -225,7 +224,6 @@ task.spawn(function()
                 local success = collectItem(item)
                 if success then
                     currentItemCount = currentItemCount + 1
-                    -- Если набрали лимит и авто-продажа включена
                     if currentItemCount >= sellThreshold and autoSellEnabled then
                         sellItems()
                         currentItemCount = 0
@@ -242,7 +240,5 @@ end)
 player.CharacterAdded:Connect(function()
     farming = false
     currentItemCount = 0
-    if Window and Window.Elements then
-        if Window.Elements["AutoFarm"] then Window.Elements["AutoFarm"]:Set(false) end
-    end
+    if Window.Elements["AutoFarm"] then Window.Elements["AutoFarm"]:Set(false) end
 end)
