@@ -3,7 +3,6 @@ local mouse = player:GetMouse()
 local flying = false
 local speed = 50
 
--- Создаем простое меню на экране (GUI)
 local ScreenGui = Instance.new("ScreenGui")
 local MainFrame = Instance.new("Frame")
 local ToggleButton = Instance.new("TextButton")
@@ -18,7 +17,7 @@ MainFrame.Position = UDim2.new(0, 20, 0, 200)
 MainFrame.Size = UDim2.new(0, 150, 0, 80)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
-MainFrame.Draggable = true -- Меню можно двигать мышкой
+MainFrame.Draggable = true
 
 ToggleButton.Parent = MainFrame
 ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
@@ -38,25 +37,26 @@ SpeedLabel.Text = "Speed: 50"
 SpeedLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 SpeedLabel.TextSize = 14
 
--- Логика полета
+-- Создаем BodyVelocity и сразу выключаем его
 local bv = Instance.new("BodyVelocity")
 bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 bv.Velocity = Vector3.new(0,0,0)
 bv.Parent = player.Character.HumanoidRootPart
+bv.Enabled = false -- <--- ВОТ ГЛАВНОЕ ИСПРАВЛЕНИЕ
 
 ToggleButton.MouseButton1Click:Connect(function()
     flying = not flying
     if flying then
         ToggleButton.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
         ToggleButton.Text = "FLY: ON"
+        bv.Enabled = true -- Включаем силу полета
     else
         ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
         ToggleButton.Text = "FLY: OFF"
-        bv.Velocity = Vector3.new(0,0,0)
+        bv.Enabled = false -- ВЫКЛЮЧАЕМ силу, и персонаж падает вниз
     end
 end)
 
--- Движение за мышкой
 game:GetService("RunService").RenderStepped:Connect(function()
     if flying then
         local moveDir = (mouse.Hit.p - player.Character.HumanoidRootPart.Position).Unit
