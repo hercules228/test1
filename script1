@@ -1,56 +1,39 @@
+-- Подключаем красивую библиотеку Rayfield
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
 local player = game.Players.LocalPlayer
 local mouse = player:GetMouse()
+
+-- Переменные состояний
 local flying = false
-local speed = 50
-
--- Создаем интерфейс
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Parent = game.CoreGui
-ScreenGui.Name = "FlyGUI_Modern"
-
-local MainFrame = Instance.new("Frame")
-MainFrame.Parent = ScreenGui
-MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-MainFrame.Position = UDim2.new(0, 20, 0, 200)
-MainFrame.Size = UDim2.new(0, 160, 0, 90)
-MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
-MainFrame.Draggable = true
-
-local ToggleButton = Instance.new("TextButton")
-ToggleButton.Parent = MainFrame
-ToggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-ToggleButton.Position = UDim2.new(0, 10, 0, 10)
-ToggleButton.Size = UDim2.new(0, 140, 0, 40)
-ToggleButton.Font = Enum.Font.SourceSansBold
-ToggleButton.Text = "FLY: OFF"
-ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-ToggleButton.TextSize = 20
-
-local SpeedBox = Instance.new("TextBox")
-SpeedBox.Parent = MainFrame
-SpeedBox.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
-SpeedBox.Position = UDim2.new(0, 10, 0, 55)
-SpeedBox.Size = UDim2.new(0, 140, 0, 25)
-SpeedBox.Font = Enum.Font.SourceSans
-SpeedBox.Text = "50"
-SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedBox.TextSize = 16
-SpeedBox.PlaceholderText = "Скорость"
-
--- Переменные для объектов физики
+local flySpeed = 50
 local lv = nil
 local ao = nil
+local noclipEnabled = false
+local jumpPower = 50
 
+-- Создаем окно
+local Window = Rayfield:CreateWindow({
+   Name = "ssssHUB | by ssssnejok",
+   LoadingTitle = "Загрузка ssssHUB...",
+   LoadingSubtitle = "by ssssnejok",
+   ConfigurationSaving = { Enabled = false },
+   KeySystem = false
+})
+
+local MainTab = Window:CreateTab("Main", 4483362458)
+local PlayersTab = Window:CreateTab("Players", 6031225145)
+
+-- ==================== МЕХАНИКИ ====================
+
+-- 1. ПОЛЕТ
 local function startFly()
     if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
     local hrp = player.Character.HumanoidRootPart
     
-    -- Очищаем старое, если осталось
     if lv then lv:Destroy() end
     if ao then ao:Destroy() end
     
-    -- Создаем современные объекты для полета
     lv = Instance.new("LinearVelocity")
     lv.MaxForce = math.huge
     lv.VectorVelocity = Vector3.new(0, 0, 0)
@@ -72,47 +55,154 @@ local function stopFly()
     if ao then ao:Destroy() ao = nil end
 end
 
-ToggleButton.MouseButton1Click:Connect(function()
-    flying = not flying
-    if flying then
-        ToggleButton.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
-        ToggleButton.Text = "FLY: ON"
-        startFly()
-    else
-        ToggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-        ToggleButton.Text = "FLY: OFF"
-        stopFly()
+MainTab:CreateToggle({
+   Name = "Fly",
+   CurrentValue = false,
+   Flag = "FlyEnabled",
+   Callback = function(Value)
+       flying = Value
+       if flying then startFly() else stopFly() end
+   end,
+})
+
+MainTab:CreateSlider({
+   Name = "Fly Speed",
+   Range = {1, 500},
+   Increment = 1,
+   Suffix = "spd",
+   CurrentValue = 50,
+   Flag = "FlySpeed",
+   Callback = function(Value) flySpeed = Value end,
+})
+
+-- 2. ИЗМЕНЕНИЕ ПРЫЖКА
+local JumpSlider = MainTab:CreateSlider({
+   Name = "Jump Power",
+   Range = {50, 500},
+   Increment = 10,
+   Suffix = "pwr",
+   CurrentValue = 50,
+   Flag = "JumpPower",
+   Callback = function(Value)
+       jumpPower = Value
+       if player.Character and player.Character:FindFirstChild("Humanoid") then
+           player.Character.Humanoid.JumpPower = Value
+           player.Character.Humanoid.UseJumpPower = true
+       end
+   end,
+})
+
+-- 3. НОКЛИП (проход сквозь стены)
+local NoclipToggle = MainTab:CreateToggle({
+   Name = "Noclip",
+   CurrentValue = false,
+   Flag = "NoclipEnabled",
+   Callback = function(Value)
+       noclipEnabled = Value
+   end,
+})
+
+game:GetService("RunService").Stepped:Connect(function()
+    if noclipEnabled and player.Character then
+        for _, v in pairs(player.Character:GetDescendants()) do
+            if v:IsA("BasePart") and v.CanCollide then
+                v.CanCollide = false
+            end
+        end
     end
 end)
 
--- Обновление скорости при вводе
-SpeedBox.FocusLost:Connect(function()
-    local num = tonumber(SpeedBox.Text)
-    if num and num > 0 then
-        speed = num
-    else
-        SpeedBox.Text = tostring(speed)
-    end
-end)
+-- 4. ТЕЛЕПОРТ К ИГРОКАМ
+local PlayerDropdown
 
--- Основной цикл полета
+local function updatePlayerList()
+    local plrs = {}
+    for _, p in pairs(game.Players:GetPlayers()) do
+        if p ~= player then
+            table.insert(plrs, p.Name)
+        end
+    end
+    if PlayerDropdown then
+        PlayerDropdown:Refresh(plrs)
+    end
+end
+
+-- Создаем выпадающий список
+PlayerDropdown = PlayersTab:CreateDropdown({
+   Name = "Select Player",
+   Options = {},
+   CurrentOption = {},
+   MultipleOptions = false,
+   Flag = "SelectedPlayer",
+   Callback = function(Option) end,
+})
+
+-- Кнопка телепорта
+PlayersTab:CreateButton({
+   Name = "Teleport to Player",
+   Callback = function()
+       local targetName = PlayerDropdown.CurrentOption[1]
+       if targetName then
+           local targetPlayer = game.Players:FindFirstChild(targetName)
+           if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
+               if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                   player.Character.HumanoidRootPart.CFrame = targetPlayer.Character.HumanoidRootPart.CFrame
+                   Rayfield:Notify({
+                       Title = "ssssHUB",
+                       Content = "Телепорт к " .. targetName,
+                       Duration = 3,
+                   })
+               end
+           else
+               Rayfield:Notify({
+                   Title = "Ошибка",
+                   Content = "Игрок не найден или мертв",
+                   Duration = 3,
+               })
+           end
+       end
+   end,
+})
+
+-- Кнопка обновления списка
+PlayersTab:CreateButton({
+   Name = "Refresh Player List",
+   Callback = function()
+       updatePlayerList()
+       Rayfield:Notify({
+           Title = "ssssHUB",
+           Content = "Список игроков обновлен",
+           Duration = 2,
+       })
+   end,
+})
+
+-- Инициализация списка при запуске
+updatePlayerList()
+
+-- Автообновление списка при заходе/выходе игроков
+game.Players.PlayerAdded:Connect(updatePlayerList)
+game.Players.PlayerRemoving:Connect(updatePlayerList)
+
+-- ==================== ОСНОВНОЙ ЦИКЛ (ФИЗИКА) ====================
 game:GetService("RunService").RenderStepped:Connect(function()
+    -- Полет
     if flying and lv and ao and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
         local hrp = player.Character.HumanoidRootPart
-        
-        -- Вектор направления (от персонажа к мышке)
         local direction = (mouse.Hit.p - hrp.Position).Unit
-        lv.VectorVelocity = direction * speed
-        
-        -- Поворот персонажа в сторону движения
+        lv.VectorVelocity = direction * flySpeed
         ao.CFrame = CFrame.new(hrp.Position, hrp.Position + direction)
     end
 end)
 
--- Сброс при смерти
-player.CharacterAdded:Connect(function()
-    flying = false
-    ToggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
-    ToggleButton.Text = "FLY: OFF"
-    stopFly()
+-- Защита при смерти (респавн)
+player.CharacterAdded:Connect(function(char)
+    char:WaitForChild("Humanoid")
+    task.wait(0.5)
+    char.Humanoid.JumpPower = jumpPower
+    char.Humanoid.UseJumpPower = true
+    if flying then
+        flying = false
+        stopFly()
+    end
 end)
