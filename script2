@@ -6,316 +6,229 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
-local VirtualUser = game:GetService("VirtualUser")
 
--- ==================== БАЙПАС АНТИЧИТА (YBA) ====================
+-- ==================== АНТИ-КИК БАЙПАС ====================
 local Bypass = { Enabled = true }
 local _orig = {}
-
-function Bypass.HookMagnitude()
+-- (Хуки __index и __namecall остаются для скрытия скорости/дистанции)
+pcall(function()
     local OldIndex
     OldIndex = hookmetamethod(Vector3.new(), "__index", newcclosure(function(self, key)
         if not checkcaller() and Bypass.Enabled then
             local k = tostring(key):lower()
             if k == "magnitude" or k == "unit" then
-                local script = getcallingscript()
-                if script and tostring(script):lower():find("anti") or tostring(script):lower():find("cheat") then
+                local s = getcallingscript()
+                if s and (tostring(s):lower():find("anti") or tostring(s):lower():find("cheat")) then
                     return k == "magnitude" and 0 or Vector3.new(0,0,0)
                 end
             end
         end
         return OldIndex(self, key)
     end))
-    _orig.V3Index = OldIndex
-end
-
-function Bypass.HookRaycast()
-    pcall(function()
-        local old = workspace.Raycast
-        _orig.Raycast = old
-        hookfunction(workspace.Raycast, function(self, origin, direction, params)
-            if Bypass.Enabled then
-                local script = getcallingscript()
-                if script and tostring(script):lower():find("anti") then
-                    return nil
-                end
-            end
-            return old(self, origin, direction, params)
-        end)
-    end)
-end
-
-function Bypass.HookPhysics()
-    local part = Instance.new("Part")
-    local OldIndex
-    OldIndex = hookmetamethod(part, "__index", newcclosure(function(self, key)
-        if not checkcaller() and Bypass.Enabled then
-            local k = tostring(key)
-            local script = getcallingscript()
-            if script and tostring(script):lower():find("anti") or tostring(script):lower():find("cheat") then
-                if k == "AssemblyLinearVelocity" or k == "Velocity" or k == "RotVelocity" or k == "AssemblyAngularVelocity" then
-                    return Vector3.new(0, 0, 0)
-                end
-            end
-        end
-        return OldIndex(self, key)
-    end))
-    _orig.PartIndex = OldIndex
-end
-
-function Bypass.HookRemotes()
+end)
+pcall(function()
     local OldNamecall
     OldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
         if not checkcaller() and Bypass.Enabled then
-            local method = getnamecallmethod()
-            if method == "FireServer" or method == "InvokeServer" then
-                local script = getcallingscript()
-                if script and tostring(script):lower():find("anti") or tostring(script):lower():find("cheat") then
-                    return nil
-                end
+            local m = getnamecallmethod()
+            if m == "FireServer" or m == "InvokeServer" then
+                local s = getcallingscript()
+                if s and (tostring(s):lower():find("anti") or tostring(s):lower():find("cheat")) then return nil end
             end
         end
         return OldNamecall(self, ...)
     end))
-    _orig.Namecall = OldNamecall
-end
-
-pcall(Bypass.HookMagnitude)
-pcall(Bypass.HookRaycast)
-pcall(Bypass.HookPhysics)
-pcall(Bypass.HookRemotes)
-print("[butuzHUB] Anti-Cheat Bypass Loaded")
+end)
+print("[butuzHUB] Bypass Loaded")
 
 -- ==================== БЕЗОПАСНЫЙ ТЕЛЕПОРТ ====================
 local function safeTeleport(targetCF)
     local char = player.Character
-    if not char then return end
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return end
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local hrp = char.HumanoidRootPart
     hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
     hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
-    hrp.Velocity = Vector3.new(0,0,0)
     local dist = (targetCF.Position - hrp.Position).Magnitude
     local duration = math.max(dist / 350, 0.05)
     local tween = TweenService:Create(hrp, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = targetCF})
-    local conn = RunService.Heartbeat:Connect(function()
-        if hrp then
-            hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
-            hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
-        end
-    end)
     tween:Play()
     tween.Completed:Wait()
-    conn:Disconnect()
     hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
-    hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
-    hrp.Velocity = Vector3.new(0,0,0)
 end
 
--- ==================== ФУНКЦИИ ФАРМА ====================
+-- ==================== ФАРМ И ХОП ====================
 local farming = false
 local selectedItems = {}
 local sellLimit = 25
 local count = 0
 local autoHopEnabled = false
-local hopCheckTimer = 0
+local emptyTimer = 0
 
--- Черный список (Конфеты)
-local blacklist = {
-    "Blue Candy", "Green Candy", "Yellow Candy", "Red Candy",
-    "Blue candy", "Green candy", "Yellow candy", "Red candy"
-}
-
+local blacklist = {"Blue Candy", "Green Candy", "Yellow Candy", "Red Candy"}
 local allItems = {
     "Mysterious Arrow", "Rokakaka", "Pure Rokakaka", "Lucky Arrow", "Requiem Arrow",
     "Rib Cage of The Saint's Corpse", "Left Arm of the Saint's Corpse", "Heart of the Saint's Corpse", "Pelvis of the Saint's Corpse",
     "Stone Mask", "Lucky Stone Mask", "Zeppelin's Headband", "Zeppeli's Hat", "Caesar's Headband",
-    "Steel Ball", "Clackers", "Quinton's Glove", "Ancient Scroll",
-    "Gold Coin", "Diamond", "DIO's Diary", "Stand Disc", "Vampire Mask", "Gold Umbrella", "Christmas Present",
-    "DIO's Bone", "Jotaro's Disc", "Green Baby"
+    "Steel Ball", "Clackers", "Quinton's Glove", "Ancient Scroll", "Gold Coin", "Diamond", "DIO's Diary", "Stand Disc", "Vampire Mask", "Gold Umbrella", "Christmas Present", "DIO's Bone", "Jotaro's Disc", "Green Baby"
 }
 
-local function isBlacklisted(itemName)
-    for _, bannedName in ipairs(blacklist) do
-        if itemName == bannedName then return true end
-    end
+local function isBlacklisted(name)
+    for _, b in ipairs(blacklist) do if name == b then return true end end
     return false
 end
 
--- Оптимизация: установка HoldDuration = 0 для всех промптов
-local function optimizePrompts()
-    local itemsFolder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
-    if not itemsFolder then return end
-    for _, item in pairs(itemsFolder:GetChildren()) do
-        local prompt = item:FindFirstChild("ProximityPrompt")
-        if prompt then
-            pcall(function() prompt.HoldDuration = 0 end)
-        end
-    end
-end
-
--- Поиск ближайшего предмета
 local function findNearestItem()
     local char = player.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then return nil end
     local hrp = char.HumanoidRootPart
-    local itemsFolder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
-    if not itemsFolder then return nil end
-    
-    local nearest = nil
-    local minDist = math.huge
-    
-    for _, item in pairs(itemsFolder:GetChildren()) do
+    local folder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
+    if not folder then return nil end
+    local nearest, minD = nil, math.huge
+    for _, item in pairs(folder:GetChildren()) do
         local part = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
         local prompt = item:FindFirstChild("ProximityPrompt")
         if part and prompt and part.Transparency < 1 then
-            local itemName = prompt.ObjectText
-            if isBlacklisted(itemName) then continue end
-            local dist = (part.Position - hrp.Position).Magnitude
-            if (#selectedItems == 0 or table.find(selectedItems, itemName)) and dist < minDist then
-                minDist = dist
-                nearest = item
+            local n = prompt.ObjectText
+            if not isBlacklisted(n) then
+                local d = (part.Position - hrp.Position).Magnitude
+                if (#selectedItems == 0 or table.find(selectedItems, n)) and d < minD then
+                    minD = d; nearest = item
+                end
             end
         end
     end
     return nearest
 end
 
--- Сбор предмета (с оптимизацией)
 local function collectItem(item)
-    local char = player.Character
-    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
     local part = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
     if not part then return end
-    
     safeTeleport(part.CFrame - Vector3.new(0, 10, 0))
-    task.wait(0.1) -- Уменьшенная задержка
-    
+    task.wait(0.05)
     local prompt = item:FindFirstChild("ProximityPrompt")
-    if prompt then
-        pcall(function()
-            prompt.HoldDuration = 0
-            fireproximityprompt(prompt, 0)
-        end)
-        task.wait(0.15)
-    end
+    if prompt then pcall(function() fireproximityprompt(prompt, 0) end) end
+    task.wait(0.1)
 end
 
--- Продажа
 local function sellItems()
     local seller = Workspace:FindFirstChild("ShiftPlox", true)
-    if seller and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+    if seller then
         local root = seller:FindFirstChild("HumanoidRootPart") or seller:FindFirstChild("Head")
         if root then
             safeTeleport(CFrame.new(root.Position + Vector3.new(0, 3, 0)))
             task.wait(0.4)
-            for _, prompt in pairs(seller:GetDescendants()) do
-                if prompt:IsA("ProximityPrompt") then
-                    pcall(function() fireproximityprompt(prompt) end)
-                    task.wait(0.1)
-                end
+            for _, p in pairs(seller:GetDescendants()) do
+                if p:IsA("ProximityPrompt") then pcall(function() fireproximityprompt(p, 0) end) end
             end
         end
     end
 end
 
--- ==================== СЕРВЕР ХОП ====================
 local function serverHop()
-    Rayfield:Notify({Title = "butuzHUB", Content = "Ищу сервер с низким онлайном...", Duration = 3})
-    
+    Rayfield:Notify({Title = "butuzHUB", Content = "Поиск самого пустого сервера...", Duration = 3})
     local servers = {}
-    local success, err = pcall(function()
+    pcall(function()
         local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
-        local response = HttpService:JSONDecode(game:HttpGet(url))
-        for _, server in ipairs(response.data) do
-            if server.id ~= game.JobId and server.playing < server.maxPlayers then
-                table.insert(servers, {id = server.id, playing = server.playing})
+        local res = HttpService:JSONDecode(game:HttpGet(url))
+        for _, s in ipairs(res.data) do
+            if s.id ~= game.JobId then
+                table.insert(servers, {id = s.id, count = s.playing})
             end
         end
     end)
-    
-    if success and #servers > 0 then
-        -- Сортируем по возрастанию игроков (самые пустые сверху)
-        table.sort(servers, function(a, b) return a.playing < b.playing end)
-        local target = servers[1] -- Берем самый пустой
-        TeleportService:TeleportToPlaceInstance(game.PlaceId, target.id, player)
+    if #servers > 0 then
+        table.sort(servers, function(a, b) return a.count < b.count end)
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, servers[1].id, player)
     else
-        Rayfield:Notify({Title = "butuzHUB", Content = "Не удалось найти пустой сервер.", Duration = 3})
+        Rayfield:Notify({Title = "butuzHUB", Content = "Серверы не найдены.", Duration = 3})
     end
 end
 
--- ==================== UI ====================
+-- ==================== UI С АВТОСОХРАНЕНИЕМ ====================
 local Window = Rayfield:CreateWindow({
-   Name = "butuzHUB | Fast Farm",
-   LoadingTitle = "Loading...",
-   LoadingSubtitle = "by ssssnejok",
-   ConfigurationSaving = { Enabled = false },
-   KeySystem = false
+    Name = "butuzHUB | Auto-Save",
+    LoadingTitle = "Загрузка...",
+    LoadingSubtitle = "by ssssnejok",
+    ConfigurationSaving = {
+        Enabled = true, -- ВКЛЮЧАЕМ СОХРАНЕНИЕ
+        FolderName = "butuzHUB", 
+        FileName = "YBA_Config"
+    },
+    KeySystem = false
 })
 
 local Tab = Window:CreateTab("Farm", 4483362458)
 
+-- Чтение сохраненных данных (если есть)
+local savedConfig = Rayfield.Flags
+local initialSelected = savedConfig.SelectedItems or {}
+
 local Dropdown = Tab:CreateDropdown({
-   Name = "Select Items to Farm",
-   Options = allItems,
-   MultipleOptions = true,
-   Callback = function(Option) selectedItems = Option end,
+    Name = "Select Items to Farm",
+    Options = allItems,
+    MultipleOptions = true,
+    CurrentOption = initialSelected,
+    Flag = "SelectedItems", -- Флаг для сохранения
+    Callback = function(Option) selectedItems = Option end,
 })
 
 Tab:CreateButton({
-   Name = "Refresh List (Scan Server)",
-   Callback = function()
-       local list = {}
-       local itemsFolder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
-       if itemsFolder then
-           for _, item in pairs(itemsFolder:GetChildren()) do
-               local prompt = item:FindFirstChild("ProximityPrompt")
-               if prompt and prompt.ObjectText ~= "" and not isBlacklisted(prompt.ObjectText) then
-                   if not table.find(list, prompt.ObjectText) then table.insert(list, prompt.ObjectText) end
-               end
-           end
-       end
-       for _, itemName in pairs(allItems) do
-           if not table.find(list, itemName) then table.insert(list, itemName) end
-       end
-       Dropdown:Refresh(list)
-       Rayfield:Notify({Title = "butuzHUB", Content = "Список обновлен!", Duration = 2})
-   end,
+    Name = "Refresh List",
+    Callback = function()
+        local list = {}
+        local folder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
+        if folder then
+            for _, item in pairs(folder:GetChildren()) do
+                local prompt = item:FindFirstChild("ProximityPrompt")
+                if prompt and prompt.ObjectText ~= "" and not isBlacklisted(prompt.ObjectText) then
+                    if not table.find(list, prompt.ObjectText) then table.insert(list, prompt.ObjectText) end
+                end
+            end
+        end
+        for _, i in pairs(allItems) do if not table.find(list, i) then table.insert(list, i) end end
+        Dropdown:Refresh(list)
+    end,
 })
 
 Tab:CreateSlider({
-   Name = "Sell Limit",
-   Range = {5, 50},
-   Increment = 5,
-   Suffix = "items",
-   CurrentValue = 25,
-   Callback = function(Value) sellLimit = Value end,
+    Name = "Sell Limit",
+    Range = {5, 50}, Increment = 5, Suffix = "items", CurrentValue = savedConfig.SellLimit or 25,
+    Flag = "SellLimit",
+    Callback = function(Value) sellLimit = Value end,
 })
 
 Tab:CreateToggle({
-   Name = "Auto Farm & Sell (Fast)",
-   CurrentValue = false,
-   Callback = function(Value) farming = Value; if farming then optimizePrompts(); count = 0 end end,
+    Name = "Auto Farm & Sell",
+    CurrentValue = savedConfig.AutoFarm or false,
+    Flag = "AutoFarm",
+    Callback = function(Value) farming = Value; if farming then count = 0 end end,
 })
 
 Tab:CreateToggle({
-   Name = "Auto Server Hop (If Empty)",
-   CurrentValue = false,
-   Callback = function(Value) autoHopEnabled = Value end,
+    Name = "Auto Server Hop (If Empty)",
+    CurrentValue = savedConfig.AutoHop or false,
+    Flag = "AutoHop",
+    Callback = function(Value) autoHopEnabled = Value end,
 })
 
 Tab:CreateButton({
-   Name = "Hop to Lowest Player Server",
-   Callback = function() serverHop() end,
+    Name = "Force Hop to Lowest Server",
+    Callback = function() serverHop() end,
 })
 
 -- ==================== ГЛАВНЫЙ ЦИКЛ ====================
+-- Инициализация сохраненных значений при загрузке
+selectedItems = savedConfig.SelectedItems or {}
+sellLimit = savedConfig.SellLimit or 25
+farming = savedConfig.AutoFarm or false
+autoHopEnabled = savedConfig.AutoHop or false
+
 task.spawn(function()
-    while task.wait(0.05) do -- Ускоренный цикл проверки
+    while task.wait(0.05) do
         if farming then
             local item = findNearestItem()
             if item then
-                hopCheckTimer = 0 -- Сбрасываем таймер, так как нашли предмет
+                emptyTimer = 0
                 collectItem(item)
                 count = count + 1
                 if count >= sellLimit then
@@ -323,14 +236,12 @@ task.spawn(function()
                     count = 0
                 end
             else
-                -- Если предметов нет, копим таймер
                 if autoHopEnabled then
-                    hopCheckTimer = hopCheckTimer + 0.05
-                    -- Если пусто дольше 10 секунд - хопаем
-                    if hopCheckTimer >= 10 then
+                    emptyTimer = emptyTimer + 0.05
+                    if emptyTimer >= 8 then -- 8 секунд без предметов = хоп
                         serverHop()
-                        hopCheckTimer = 0
-                        task.wait(5) -- Ждем телепорт
+                        emptyTimer = 0
+                        task.wait(5)
                     end
                 end
                 task.wait(0.5)
