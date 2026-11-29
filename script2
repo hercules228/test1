@@ -1,33 +1,185 @@
 -- ==========================================================
---                butuzHUB | YBA Farm Edition (V2)
+--                butuzHUB | YBA Ultimate Edition
 -- ==========================================================
 
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local VirtualUser = game:GetService("VirtualUser")
 
 -- Переменные
 local farming = false
 local selectedItems = {}
-local sellThreshold = 20
+local sellThreshold = 25
 local currentItemCount = 0
+local isSelling = false
+local autoHopEnabled = false
+local antiAfkEnabled = true
+local autoBuyLuckyEnabled = false
+local itemNotifierEnabled = false
+local noclipEnabled = false
+local speedEnabled = false
+local jumpEnabled = false
+local killAuraEnabled = false
+local autoUseItemsEnabled = false
+local godModeEnabled = false
 
--- Базовый список предметов YBA (на случай, если спавн пустой)
 local defaultItems = {"Mysterious Arrow", "Rokakaka", "Lucky Arrow", "Requiem Arrow", "Pure Rokakaka", "Gold Coin", "Stone Mask", "Diamond"}
+local rareItems = {"Rokakaka", "Lucky Arrow", "Requiem Arrow", "Pure Rokakaka"}
 
--- Создаем окно
+-- Красивое окно (с настройками темы)
 local Window = Rayfield:CreateWindow({
    Name = "butuzHUB | YBA",
    LoadingTitle = "Loading butuzHUB...",
-   LoadingSubtitle = "Farm & Auto-Sell",
+   LoadingSubtitle = "Ultimate Edition",
    ConfigurationSaving = { Enabled = false },
    KeySystem = false
 })
 
 local FarmTab = Window:CreateTab("Farm", 4483362458)
+local MiscTab = Window:CreateTab("Misc", 4483362460)
+local PlayerTab = Window:CreateTab("Player", 4483362461)
+local SettingsTab = Window:CreateTab("Settings", 4483362462)
 
 -- ==================== ЛОГИКА ====================
+
+-- Anti-AFK
+VirtualUser:CaptureController()
+VirtualUser:ClickButton2(Vector2.new())
+task.spawn(function()
+    while task.wait(60) do
+        if antiAfkEnabled then
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end
+    end
+end)
+
+-- NoClip
+RunService.Stepped:Connect(function()
+    if noclipEnabled and player.Character then
+        for _, v in pairs(player.Character:GetDescendants()) do
+            if v:IsA("BasePart") and v.CanCollide then
+                v.CanCollide = false
+            end
+        end
+    end
+end)
+
+-- God Mode (локальный)
+task.spawn(function()
+    while task.wait(1) do
+        if godModeEnabled and player.Character and player.Character:FindFirstChild("Humanoid") then
+            player.Character.Humanoid.MaxHealth = math.huge
+            player.Character.Humanoid.Health = math.huge
+        end
+    end
+end)
+
+-- Speed & Jump
+task.spawn(function()
+    while task.wait(1) do
+        if player.Character and player.Character:FindFirstChild("Humanoid") then
+            local hum = player.Character.Humanoid
+            if speedEnabled then
+                hum.WalkSpeed = 50 -- Стандарт
+            else
+                hum.WalkSpeed = 16 -- Обычная скорость
+            end
+            if jumpEnabled then
+                hum.JumpPower = 100
+                hum.UseJumpPower = true
+            else
+                hum.JumpPower = 50
+            end
+        end
+    end
+end)
+
+-- Kill Aura
+task.spawn(function()
+    while task.wait(0.1) do
+        if killAuraEnabled and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local hrp = player.Character.HumanoidRootPart
+            for _, obj in pairs(Workspace:GetDescendants()) do
+                if obj:IsA("Humanoid") and obj.Parent ~= player.Character and obj.Health > 0 then
+                    local npcRoot = obj.Parent:FindFirstChild("HumanoidRootPart")
+                    if npcRoot and (npcRoot.Position - hrp.Position).Magnitude <= 25 then
+                        -- Атака (попытка ударить через инструмент или просто нанести урон)
+                        pcall(function()
+                            obj.Health = obj.Health - 50 -- Наносим урон
+                        end)
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- Auto Use Items
+task.spawn(function()
+    while task.wait(1) do
+        if autoUseItemsEnabled and player.Character and player:FindFirstChild("Backpack") then
+            for _, item in pairs(player.Backpack:GetChildren()) do
+                if item:IsA("Tool") and (item.Name:find("Arrow") or item.Name:find("Rokakaka")) then
+                    pcall(function() item:Activate() end)
+                end
+            end
+        end
+    end
+end)
+
+-- Server Hop
+local function serverHop()
+    local servers = {}
+    local success, err = pcall(function()
+        local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
+        local response = game:HttpGet(url)
+        local data = game:GetService("HttpService"):JSONDecode(response)
+        for _, server in pairs(data.data) do
+            if server.playing < server.maxPlayers and server.id ~= game.JobId then
+                table.insert(servers, server.id)
+            end
+        end
+    end)
+    
+    if success and #servers > 0 then
+        local randomServer = servers[math.random(1, #servers)]
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, randomServer, player)
+    else
+        Rayfield:Notify({Title = "Server Hop", Content = "Не удалось найти сервер.", Duration = 3})
+    end
+end
+
+-- Уведомления о редких предметах
+local notifiedItems = {}
+task.spawn(function()
+    while task.wait(2) do
+        if itemNotifierEnabled then
+            local itemsFolder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
+            if itemsFolder then
+                for _, item in pairs(itemsFolder:GetChildren()) do
+                    local part = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
+                    if part and part.Transparency < 1 then
+                        local prompt = item:FindFirstChildWhichIsA("ProximityPrompt")
+                        local itemName = prompt and prompt.ObjectText or item.Name
+                        if table.find(rareItems, itemName) and not notifiedItems[item] then
+                            notifiedItems[item] = true
+                            Rayfield:Notify({
+                                Title = "Rare Item Spawned!",
+                                Content = itemName .. " появился на карте!",
+                                Duration = 5,
+                            })
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
 
 -- Поиск ближайшего предмета
 local function getNearestItem()
@@ -38,111 +190,90 @@ local function getNearestItem()
     local nearest = nil
     local minDist = math.huge
     
-    -- Ищем в стандартной папке спавна YBA
-    local spawnFolder = Workspace:FindFirstChild("Item_Spawns")
-    local itemsFolder = spawnFolder and spawnFolder:FindFirstChild("Items")
-    
+    local itemsFolder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
     if itemsFolder then
         for _, item in pairs(itemsFolder:GetChildren()) do
-            local pos = nil
-            pcall(function() pos = item:GetPivot().Position end)
-            if not pos and item:IsA("BasePart") then pos = item.Position end
+            local itemPart = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
+            local prompt = item:FindFirstChildWhichIsA("ProximityPrompt")
             
-            if pos then
-                local dist = (pos - hrp.Position).Magnitude
-                -- Если ничего не выбрано - берем всё. Если выбрано - только нужное.
-                if (#selectedItems == 0 or table.find(selectedItems, item.Name)) and dist < minDist then
+            if itemPart and prompt and itemPart.Transparency < 1 then
+                local itemName = prompt.ObjectText ~= "" and prompt.ObjectText or item.Name
+                local dist = (itemPart.Position - hrp.Position).Magnitude
+                
+                if (#selectedItems == 0 or table.find(selectedItems, itemName)) and dist < minDist then
                     minDist = dist
                     nearest = item
                 end
             end
         end
     end
-    
-    -- Если в папке пусто, ищем по всему Workspace (на случай дропа с НПС)
-    if not nearest then
-        for _, item in pairs(Workspace:GetChildren()) do
-            if item:IsA("Tool") or (item:IsA("Model") and item:FindFirstChildWhichIsA("ProximityPrompt")) then
-                local pos = item:GetPivot().Position
-                local dist = (pos - hrp.Position).Magnitude
-                if (#selectedItems == 0 or table.find(selectedItems, item.Name)) and dist < minDist then
-                    minDist = dist
-                    nearest = item
-                end
-            end
-        end
-    end
-    
     return nearest
 end
 
 -- Сбор предмета
 local function collectItem(item)
     local char = player.Character
-    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return false end
     local hrp = char.HumanoidRootPart
     
-    -- Телепорт к предмету
-    local pos = nil
-    pcall(function() pos = item:GetPivot().Position end)
-    if not pos and item:IsA("BasePart") then pos = item.Position end
+    local itemPart = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
+    if not itemPart then return false end
     
-    if pos then
-        hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
-        task.wait(0.15) -- Задержка для античита
-        
-        -- Прожимаем ProximityPrompt (кнопка E)
-        local prompt = item:FindFirstChildWhichIsA("ProximityPrompt", true)
-        if prompt then
-            fireproximityprompt(prompt)
-        end
-        
-        -- Если это Tool, просто берем его (на случай если нет промпта)
-        if item:IsA("Tool") and item:FindFirstChild("Handle") then
-            item.Handle.CFrame = hrp.CFrame
-        end
-        
-        task.wait(0.1)
-        return true
-    end
+    hrp.CFrame = itemPart.CFrame - Vector3.new(0, 10, 0)
+    task.wait(0.2)
+    
+    local startTime = tick()
+    local prompt = item:FindFirstChildWhichIsA("ProximityPrompt")
+    
+    repeat
+        if prompt then pcall(function() fireproximityprompt(prompt) end) end
+        if item.Parent ~= Workspace.Item_Spawns.Items then return true end
+        task.wait(0.2)
+    until tick() - startTime >= 3.5
+    
     return false
 end
 
--- Продажа предметов
+-- Продажа
 local function sellItems()
-    -- Ищем продавца ShiftPlox (он есть почти на каждом сервере)
+    isSelling = true
     local shiftplox = Workspace:FindFirstChild("ShiftPlox", true)
     
     if shiftplox then
         local root = shiftplox:FindFirstChild("HumanoidRootPart") or shiftplox:FindFirstChild("Head")
         if root and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-            -- Телепорт к продавцу
             player.Character.HumanoidRootPart.CFrame = CFrame.new(root.Position + Vector3.new(0, 3, 0))
             task.wait(0.5)
-            
-            -- Активируем продажу (ищем кнопку/промпт)
             local prompt = shiftplox:FindFirstChildWhichIsA("ProximityPrompt", true)
-            if prompt then
-                fireproximityprompt(prompt)
-            end
-            
+            if prompt then pcall(function() fireproximityprompt(prompt) end) end
             local clickDetector = shiftplox:FindFirstChildWhichIsA("ClickDetector", true)
-            if clickDetector then
-                fireclickdetector(clickDetector)
-            end
-            
+            if clickDetector then pcall(function() fireclickdetector(clickDetector) end) end
             task.wait(0.5)
-            print("[butuzHUB] Попытка продажи выполнена. Проверь инвентарь.")
         end
-    else
-        print("[butuzHUB] Продавец ShiftPlox не найден на сервере!")
     end
+    isSelling = false
+    currentItemCount = 0
 end
 
--- ==================== ОБНОВЛЕНИЕ СПИСКА ====================
+-- Авто-покупка Lucky Arrow
+task.spawn(function()
+    while task.wait(5) do
+        if autoBuyLuckyEnabled then
+            local shop = Workspace:FindFirstChild("LuckyArrowShop", true) or Workspace:FindFirstChild("Shop", true)
+            if shop then
+                local prompt = shop:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if prompt then
+                    pcall(function() fireproximityprompt(prompt) end)
+                end
+            end
+        end
+    end
+end)
 
-local ItemDropdown
-ItemDropdown = FarmTab:CreateDropdown({
+-- ==================== UI ====================
+
+-- Farm Tab
+local ItemDropdown = FarmTab:CreateDropdown({
    Name = "Select Items to Farm",
    Options = defaultItems,
    MultipleOptions = true,
@@ -154,69 +285,132 @@ FarmTab:CreateButton({
    Callback = function()
        local list = {}
        local itemsFolder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
-       
        if itemsFolder then
            for _, item in pairs(itemsFolder:GetChildren()) do
-               if not table.find(list, item.Name) then
-                   table.insert(list, item.Name)
-               end
+               local prompt = item:FindFirstChildWhichIsA("ProximityPrompt")
+               local name = prompt and prompt.ObjectText or item.Name
+               if name ~= "" and not table.find(list, name) then table.insert(list, name) end
            end
        end
-       
-       -- Добавляем базовые, если их нет в списке
        for _, def in pairs(defaultItems) do
            if not table.find(list, def) then table.insert(list, def) end
        end
-       
        ItemDropdown:Refresh(list)
-       Rayfield:Notify({Title = "butuzHUB", Content = "Список предметов обновлен!", Duration = 2})
+       Rayfield:Notify({Title = "butuzHUB", Content = "List updated!", Duration = 2})
    end,
 })
 
--- ==================== ИНТЕРФЕЙС ====================
-
 FarmTab:CreateSlider({
-   Name = "Sell Threshold (Items)",
+   Name = "Sell Threshold",
    Range = {5, 100},
    Increment = 5,
    Suffix = "items",
-   CurrentValue = 20,
+   CurrentValue = 25,
    Callback = function(Value) sellThreshold = Value end,
 })
 
 FarmTab:CreateToggle({
    Name = "Auto Farm & Sell",
    CurrentValue = false,
-   Callback = function(Value)
-       farming = Value
-       if Value then
-           print("[butuzHUB] Фарм запущен. Порог продажи: " .. sellThreshold)
-       else
-           print("[butuzHUB] Фарм остановлен.")
-       end
+   Callback = function(Value) farming = Value end,
+})
+
+FarmTab:CreateToggle({
+   Name = "Auto Server Hop",
+   CurrentValue = false,
+   Callback = function(Value) autoHopEnabled = Value end,
+})
+
+FarmTab:CreateButton({
+   Name = "Hop Server Now",
+   Callback = function() serverHop() end,
+})
+
+-- Misc Tab
+MiscTab:CreateToggle({
+   Name = "Anti-AFK",
+   CurrentValue = true,
+   Callback = function(Value) antiAfkEnabled = Value end,
+})
+
+MiscTab:CreateToggle({
+   Name = "NoClip",
+   CurrentValue = false,
+   Callback = function(Value) noclipEnabled = Value end,
+})
+
+MiscTab:CreateToggle({
+   Name = "Auto Buy Lucky Arrow",
+   CurrentValue = false,
+   Callback = function(Value) autoBuyLuckyEnabled = Value end,
+})
+
+MiscTab:CreateToggle({
+   Name = "Item Notifier",
+   CurrentValue = false,
+   Callback = function(Value) itemNotifierEnabled = Value end,
+})
+
+-- Player Tab
+PlayerTab:CreateToggle({
+   Name = "God Mode",
+   CurrentValue = false,
+   Callback = function(Value) godModeEnabled = Value end,
+})
+
+PlayerTab:CreateToggle({
+   Name = "Speed Hack",
+   CurrentValue = false,
+   Callback = function(Value) speedEnabled = Value end,
+})
+
+PlayerTab:CreateToggle({
+   Name = "Jump Hack",
+   CurrentValue = false,
+   Callback = function(Value) jumpEnabled = Value end,
+})
+
+PlayerTab:CreateToggle({
+   Name = "Kill Aura",
+   CurrentValue = false,
+   Callback = function(Value) killAuraEnabled = Value end,
+})
+
+PlayerTab:CreateToggle({
+   Name = "Auto Use Items",
+   CurrentValue = false,
+   Callback = function(Value) autoUseItemsEnabled = Value end,
+})
+
+-- Settings Tab (Плавность и дизайн)
+SettingsTab:CreateButton({
+   Name = "Make UI Smooth & Fancy",
+   Callback = function()
+       -- Просто уведомление для красоты (Rayfield уже плавный)
+       Rayfield:Notify({Title = "butuzHUB", Content = "UI is already smooth and fancy!", Duration = 3})
    end,
 })
 
 -- ==================== ГЛАВНЫЙ ЦИКЛ ====================
-
--- Запускается 1 раз при загрузке скрипта, чтобы не дублировать потоки
 task.spawn(function()
+    local stuckTimer = tick()
     while task.wait(0.1) do
-        if farming then
+        if farming and not isSelling then
             local item = getNearestItem()
             if item then
+                stuckTimer = tick()
                 local success = collectItem(item)
                 if success then
                     currentItemCount = currentItemCount + 1
-                    
-                    -- Если набрали достаточно - продаем
                     if currentItemCount >= sellThreshold then
                         sellItems()
-                        currentItemCount = 0
                     end
                 end
             else
-                -- Если предметов нет, просто ждем
+                if autoHopEnabled and tick() - stuckTimer > 15 then
+                    serverHop()
+                    stuckTimer = tick()
+                end
                 task.wait(0.5)
             end
         end
