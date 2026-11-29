@@ -1,0 +1,65 @@
+local player = game.Players.LocalPlayer
+local mouse = player:GetMouse()
+local flying = false
+local speed = 50
+
+-- Создаем простое меню на экране (GUI)
+local ScreenGui = Instance.new("ScreenGui")
+local MainFrame = Instance.new("Frame")
+local ToggleButton = Instance.new("TextButton")
+local SpeedLabel = Instance.new("TextLabel")
+
+ScreenGui.Parent = game.CoreGui
+ScreenGui.Name = "FlyGUI"
+
+MainFrame.Parent = ScreenGui
+MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+MainFrame.Position = UDim2.new(0, 20, 0, 200)
+MainFrame.Size = UDim2.new(0, 150, 0, 80)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true -- Меню можно двигать мышкой
+
+ToggleButton.Parent = MainFrame
+ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+ToggleButton.Position = UDim2.new(0, 10, 0, 10)
+ToggleButton.Size = UDim2.new(0, 130, 0, 40)
+ToggleButton.Font = Enum.Font.SourceSansBold
+ToggleButton.Text = "FLY: OFF"
+ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleButton.TextSize = 20
+
+SpeedLabel.Parent = MainFrame
+SpeedLabel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+SpeedLabel.Position = UDim2.new(0, 10, 0, 55)
+SpeedLabel.Size = UDim2.new(0, 130, 0, 20)
+SpeedLabel.Font = Enum.Font.SourceSans
+SpeedLabel.Text = "Speed: 50"
+SpeedLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedLabel.TextSize = 14
+
+-- Логика полета
+local bv = Instance.new("BodyVelocity")
+bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+bv.Velocity = Vector3.new(0,0,0)
+bv.Parent = player.Character.HumanoidRootPart
+
+ToggleButton.MouseButton1Click:Connect(function()
+    flying = not flying
+    if flying then
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+        ToggleButton.Text = "FLY: ON"
+    else
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+        ToggleButton.Text = "FLY: OFF"
+        bv.Velocity = Vector3.new(0,0,0)
+    end
+end)
+
+-- Движение за мышкой
+game:GetService("RunService").RenderStepped:Connect(function()
+    if flying then
+        local moveDir = (mouse.Hit.p - player.Character.HumanoidRootPart.Position).Unit
+        bv.Velocity = moveDir * speed
+    end
+end)
