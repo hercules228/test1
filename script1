@@ -3,63 +3,116 @@ local mouse = player:GetMouse()
 local flying = false
 local speed = 50
 
+-- Создаем интерфейс
 local ScreenGui = Instance.new("ScreenGui")
-local MainFrame = Instance.new("Frame")
-local ToggleButton = Instance.new("TextButton")
-local SpeedLabel = Instance.new("TextLabel")
-
 ScreenGui.Parent = game.CoreGui
-ScreenGui.Name = "FlyGUI"
+ScreenGui.Name = "FlyGUI_Modern"
 
+local MainFrame = Instance.new("Frame")
 MainFrame.Parent = ScreenGui
-MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
 MainFrame.Position = UDim2.new(0, 20, 0, 200)
-MainFrame.Size = UDim2.new(0, 150, 0, 80)
+MainFrame.Size = UDim2.new(0, 160, 0, 90)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
 MainFrame.Draggable = true
 
+local ToggleButton = Instance.new("TextButton")
 ToggleButton.Parent = MainFrame
-ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
 ToggleButton.Position = UDim2.new(0, 10, 0, 10)
-ToggleButton.Size = UDim2.new(0, 130, 0, 40)
+ToggleButton.Size = UDim2.new(0, 140, 0, 40)
 ToggleButton.Font = Enum.Font.SourceSansBold
 ToggleButton.Text = "FLY: OFF"
 ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 ToggleButton.TextSize = 20
 
-SpeedLabel.Parent = MainFrame
-SpeedLabel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-SpeedLabel.Position = UDim2.new(0, 10, 0, 55)
-SpeedLabel.Size = UDim2.new(0, 130, 0, 20)
-SpeedLabel.Font = Enum.Font.SourceSans
-SpeedLabel.Text = "Speed: 50"
-SpeedLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedLabel.TextSize = 14
+local SpeedBox = Instance.new("TextBox")
+SpeedBox.Parent = MainFrame
+SpeedBox.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+SpeedBox.Position = UDim2.new(0, 10, 0, 55)
+SpeedBox.Size = UDim2.new(0, 140, 0, 25)
+SpeedBox.Font = Enum.Font.SourceSans
+SpeedBox.Text = "50"
+SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedBox.TextSize = 16
+SpeedBox.PlaceholderText = "Скорость"
 
--- Создаем BodyVelocity и сразу выключаем его
-local bv = Instance.new("BodyVelocity")
-bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-bv.Velocity = Vector3.new(0,0,0)
-bv.Parent = player.Character.HumanoidRootPart
-bv.Enabled = false -- <--- ВОТ ГЛАВНОЕ ИСПРАВЛЕНИЕ
+-- Переменные для объектов физики
+local lv = nil
+local ao = nil
+
+local function startFly()
+    if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
+    local hrp = player.Character.HumanoidRootPart
+    
+    -- Очищаем старое, если осталось
+    if lv then lv:Destroy() end
+    if ao then ao:Destroy() end
+    
+    -- Создаем современные объекты для полета
+    lv = Instance.new("LinearVelocity")
+    lv.MaxForce = math.huge
+    lv.VectorVelocity = Vector3.new(0, 0, 0)
+    lv.Parent = hrp
+    
+    local attachment = Instance.new("Attachment")
+    attachment.Parent = hrp
+    lv.Attachment0 = attachment
+    
+    ao = Instance.new("AlignOrientation")
+    ao.MaxTorque = math.huge
+    ao.PrimaryAxis = Vector3.new(0, 1, 0)
+    ao.Parent = hrp
+    ao.Attachment0 = attachment
+end
+
+local function stopFly()
+    if lv then lv:Destroy() lv = nil end
+    if ao then ao:Destroy() ao = nil end
+end
 
 ToggleButton.MouseButton1Click:Connect(function()
     flying = not flying
     if flying then
-        ToggleButton.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
         ToggleButton.Text = "FLY: ON"
-        bv.Enabled = true -- Включаем силу полета
+        startFly()
     else
-        ToggleButton.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
         ToggleButton.Text = "FLY: OFF"
-        bv.Enabled = false -- ВЫКЛЮЧАЕМ силу, и персонаж падает вниз
+        stopFly()
     end
 end)
 
-game:GetService("RunService").RenderStepped:Connect(function()
-    if flying then
-        local moveDir = (mouse.Hit.p - player.Character.HumanoidRootPart.Position).Unit
-        bv.Velocity = moveDir * speed
+-- Обновление скорости при вводе
+SpeedBox.FocusLost:Connect(function()
+    local num = tonumber(SpeedBox.Text)
+    if num and num > 0 then
+        speed = num
+    else
+        SpeedBox.Text = tostring(speed)
     end
+end)
+
+-- Основной цикл полета
+game:GetService("RunService").RenderStepped:Connect(function()
+    if flying and lv and ao and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+        local hrp = player.Character.HumanoidRootPart
+        
+        -- Вектор направления (от персонажа к мышке)
+        local direction = (mouse.Hit.p - hrp.Position).Unit
+        lv.VectorVelocity = direction * speed
+        
+        -- Поворот персонажа в сторону движения
+        ao.CFrame = CFrame.new(hrp.Position, hrp.Position + direction)
+    end
+end)
+
+-- Сброс при смерти
+player.CharacterAdded:Connect(function()
+    flying = false
+    ToggleButton.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+    ToggleButton.Text = "FLY: OFF"
+    stopFly()
 end)
