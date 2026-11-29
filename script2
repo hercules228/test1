@@ -1,30 +1,156 @@
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
-local player = game:GetService("Players").LocalPlayer
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
 local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
+-- ==================== БАЙПАС АНТИЧИТА (YBA) ====================
+local Bypass = { Enabled = true }
+local _orig = {}
+
+-- 1. Спуфинг Magnitude (дистанции)
+function Bypass.HookMagnitude()
+    local OldIndex
+    OldIndex = hookmetamethod(Vector3.new(), "__index", newcclosure(function(self, key)
+        if not checkcaller() and Bypass.Enabled then
+            local k = tostring(key):lower()
+            if k == "magnitude" or k == "unit" then
+                local script = getcallingscript()
+                if script then
+                    local name = tostring(script):lower()
+                    if name:find("anti") or name:find("cheat") or name:find("check") or name:find("valid") or name:find("verify") or name:find("dist") or name:find("teleport") or name:find("tp") then
+                        return k == "magnitude" and 0 or Vector3.new(0,0,0)
+                    end
+                end
+            end
+        end
+        return OldIndex(self, key)
+    end))
+    _orig.V3Index = OldIndex
+end
+
+-- 2. Байпас Raycast (проверка стен)
+function Bypass.HookRaycast()
+    pcall(function()
+        local old = workspace.Raycast
+        _orig.Raycast = old
+        hookfunction(workspace.Raycast, function(self, origin, direction, params)
+            if Bypass.Enabled then
+                local script = getcallingscript()
+                if script and tostring(script):lower():find("anti") then
+                    return nil -- Античит думает, что путь свободен
+                end
+            end
+            return old(self, origin, direction, params)
+        end)
+    end)
+end
+
+-- 3. Спуфинг скорости (Velocity)
+function Bypass.HookPhysics()
+    local part = Instance.new("Part")
+    local OldIndex
+    OldIndex = hookmetamethod(part, "__index", newcclosure(function(self, key)
+        if not checkcaller() and Bypass.Enabled then
+            local k = tostring(key)
+            local script = getcallingscript()
+            if script then
+                local n = tostring(script):lower()
+                if n:find("anti") or n:find("cheat") or n:find("check") or n:find("valid") or n:find("verify") then
+                    if k == "AssemblyLinearVelocity" or k == "Velocity" or k == "RotVelocity" or k == "AssemblyAngularVelocity" then
+                        return Vector3.new(0, 0, 0)
+                    end
+                end
+            end
+        end
+        return OldIndex(self, key)
+    end))
+    _orig.PartIndex = OldIndex
+end
+
+-- 4. Байпас RemoteEvent (блокировка отчетов античита)
+function Bypass.HookRemotes()
+    local OldNamecall
+    OldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if not checkcaller() and Bypass.Enabled then
+            local method = getnamecallmethod()
+            local args = {...}
+            -- Блокировка отправки подозрительных данных
+            if method == "FireServer" or method == "InvokeServer" then
+                local script = getcallingscript()
+                if script then
+                    local n = tostring(script):lower()
+                    if n:find("anti") or n:find("cheat") or n:find("check") then
+                        return nil
+                    end
+                end
+            end
+        end
+        return OldNamecall(self, ...)
+    end))
+    _orig.Namecall = OldNamecall
+end
+
+-- Инициализация байпаса
+pcall(Bypass.HookMagnitude)
+pcall(Bypass.HookRaycast)
+pcall(Bypass.HookPhysics)
+pcall(Bypass.HookRemotes)
+print("[butuzHUB] Anti-Cheat Bypass Loaded")
+
+-- ==================== БЕЗОПАСНЫЙ ТЕЛЕПОРТ ====================
+local function safeTeleport(targetCF)
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    -- Обнуляем скорость перед движением
+    hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
+    hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
+    hrp.Velocity = Vector3.new(0,0,0)
+
+    -- Вычисляем время на основе дистанции (макс. скорость ~350 studs/s)
+    local dist = (targetCF.Position - hrp.Position).Magnitude
+    local duration = math.max(dist / 350, 0.05)
+
+    -- Создаем твин (плавное перемещение)
+    local tween = TweenService:Create(hrp, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = targetCF})
+    local conn = RunService.Heartbeat:Connect(function()
+        if hrp then
+            hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
+            hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
+        end
+    end)
+
+    tween:Play()
+    tween.Completed:Wait()
+    conn:Disconnect()
+
+    -- Обнуляем скорость после движения
+    hrp.AssemblyLinearVelocity = Vector3.new(0,0,0)
+    hrp.AssemblyAngularVelocity = Vector3.new(0,0,0)
+    hrp.Velocity = Vector3.new(0,0,0)
+end
+
+-- ==================== ЛОГИКА ФАРМА ====================
 local farming = false
 local selectedItems = {}
 local sellLimit = 25
 local count = 0
 
--- ПОЛНЫЙ СПИСОК ПРЕДМЕТОВ (Wiki + Scripts)
 local allItems = {
-    -- Стрелы и Рокакаки
     "Mysterious Arrow", "Rokakaka", "Pure Rokakaka", "Lucky Arrow", "Requiem Arrow",
-    -- Части Святого
     "Rib Cage of The Saint's Corpse", "Left Arm of the Saint's Corpse", "Heart of the Saint's Corpse", "Pelvis of the Saint's Corpse",
-    -- Маски и Головные уборы
     "Stone Mask", "Lucky Stone Mask", "Zeppelin's Headband", "Zeppeli's Hat", "Caesar's Headband",
-    -- Оружие и Стили
     "Steel Ball", "Clackers", "Quinton's Glove", "Ancient Scroll",
-    -- Ценности и Квестовые
     "Gold Coin", "Diamond", "DIO's Diary", "Stand Disc", "Vampire Mask", "Gold Umbrella", "Christmas Present",
-    -- Разное (из скриптов)
     "DIO's Bone", "Jotaro's Disc", "Green Baby"
 }
 
 local Window = Rayfield:CreateWindow({
-   Name = "butuzHUB | Farm Fixed",
+   Name = "butuzHUB | Anti-Kick",
    LoadingTitle = "Loading...",
    LoadingSubtitle = "by ssssnejok",
    ConfigurationSaving = { Enabled = false },
@@ -33,28 +159,20 @@ local Window = Rayfield:CreateWindow({
 
 local Tab = Window:CreateTab("Farm", 4483362458)
 
--- ==================== ЛОГИКА ====================
-
--- Поиск предмета по правильному пути
 local function findNearestItem()
     local char = player.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then return nil end
     local hrp = char.HumanoidRootPart
-    
     local itemsFolder = Workspace:FindFirstChild("Item_Spawns") and Workspace.Item_Spawns:FindFirstChild("Items")
     if not itemsFolder then return nil end
-    
     local nearest = nil
     local minDist = math.huge
-    
     for _, item in pairs(itemsFolder:GetChildren()) do
         local part = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
         local prompt = item:FindFirstChild("ProximityPrompt")
-        
         if part and prompt and part.Transparency < 1 then
             local itemName = prompt.ObjectText
             local dist = (part.Position - hrp.Position).Magnitude
-            
             if (#selectedItems == 0 or table.find(selectedItems, itemName)) and dist < minDist then
                 minDist = dist
                 nearest = item
@@ -64,18 +182,13 @@ local function findNearestItem()
     return nearest
 end
 
--- Сбор предмета
 local function collectItem(item)
     local char = player.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then return end
-    local hrp = char.HumanoidRootPart
-    
     local part = item:FindFirstChildWhichIsA("MeshPart") or item:FindFirstChildWhichIsA("BasePart")
     if not part then return end
-    
-    hrp.CFrame = part.CFrame - Vector3.new(0, 10, 0)
+    safeTeleport(part.CFrame - Vector3.new(0, 10, 0))
     task.wait(0.2)
-    
     local prompt = item:FindFirstChild("ProximityPrompt")
     if prompt then
         pcall(function() fireproximityprompt(prompt) end)
@@ -83,13 +196,12 @@ local function collectItem(item)
     end
 end
 
--- Продажа (ShiftPlox)
 local function sellItems()
     local seller = Workspace:FindFirstChild("ShiftPlox", true)
     if seller and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
         local root = seller:FindFirstChild("HumanoidRootPart") or seller:FindFirstChild("Head")
         if root then
-            player.Character.HumanoidRootPart.CFrame = CFrame.new(root.Position + Vector3.new(0, 3, 0))
+            safeTeleport(CFrame.new(root.Position + Vector3.new(0, 3, 0)))
             task.wait(0.5)
             for _, prompt in pairs(seller:GetDescendants()) do
                 if prompt:IsA("ProximityPrompt") then
@@ -101,10 +213,9 @@ local function sellItems()
     end
 end
 
--- ==================== UI ====================
-
+-- UI
 local Dropdown = Tab:CreateDropdown({
-   Name = "Select Items to Farm (Full List)",
+   Name = "Select Items to Farm",
    Options = allItems,
    MultipleOptions = true,
    Callback = function(Option) selectedItems = Option end,
@@ -119,9 +230,7 @@ Tab:CreateButton({
            for _, item in pairs(itemsFolder:GetChildren()) do
                local prompt = item:FindFirstChild("ProximityPrompt")
                if prompt and prompt.ObjectText ~= "" then
-                   if not table.find(list, prompt.ObjectText) then
-                       table.insert(list, prompt.ObjectText)
-                   end
+                   if not table.find(list, prompt.ObjectText) then table.insert(list, prompt.ObjectText) end
                end
            end
        end
@@ -143,15 +252,12 @@ Tab:CreateSlider({
 })
 
 Tab:CreateToggle({
-   Name = "Auto Farm & Sell",
+   Name = "Auto Farm & Sell (Anti-Kick)",
    CurrentValue = false,
-   Callback = function(Value)
-       farming = Value
-       if farming then count = 0 end
-   end,
+   Callback = function(Value) farming = Value; if farming then count = 0 end end,
 })
 
--- ==================== ЦИКЛ ====================
+-- Цикл
 task.spawn(function()
     while task.wait(0.1) do
         if farming then
