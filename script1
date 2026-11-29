@@ -1,36 +1,46 @@
 -- ==========================================================
---                    ssssHUB by ssssnejok
+--                    ssssHUB | by ssssnejok
 -- ==========================================================
 
--- Подгружаем UI библиотеку Rayfield
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
-local player = game.Players.LocalPlayer
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
--- Состояния
+-- Переменные состояний
 local flying = false
 local flySpeed = 150
 local noclipEnabled = false
+local isBhopping = false
+local bhopSpeedIncrease = 5
+local currentBhopSpeed = 16
+
 local lv, ao, att = nil, nil, nil
 
--- Создаем окно
+-- Переменные для фарма
+local farmItemsEnabled = false
+local farmNpcEnabled = false
+local farmRadius = 50
+
+-- ==================== СОЗДАНИЕ ОКНА ====================
 local Window = Rayfield:CreateWindow({
    Name = "ssssHUB | by ssssnejok",
    LoadingTitle = "Загрузка ssssHUB...",
-   LoadingSubtitle = "YBA Bypass Edition",
+   LoadingSubtitle = "Premium Edition",
    ConfigurationSaving = { Enabled = false },
    KeySystem = false
 })
 
 local MainTab = Window:CreateTab("Main", 4483362458)
-local YBATab = Window:CreateTab("YBA (Bypass)", 6031225145)
+local PlayersTab = Window:CreateTab("Players", 6031225145)
+local YBATab = Window:CreateTab("YBA Bypass", 6031225146)
+local FarmTab = Window:CreateTab("Auto-Farm", 6031225147)
 
--- ==================== БАЗОВЫЕ ФУНКЦИИ ====================
-
+-- ==================== ФУНКЦИИ ПОЛЕТА ====================
 local function startFly()
     local char = player.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then return end
@@ -54,7 +64,7 @@ local function startFly()
     ao.Attachment0 = att
     ao.Parent = hrp
     
-    -- Убираем анимации
+    -- Отключаем анимации (чтобы не висел как дурак)
     for _, anim in pairs(char:GetDescendants()) do
         if anim:IsA("Animator") then
             anim:Destroy()
@@ -69,54 +79,54 @@ local function stopFly()
 end
 
 -- ==================== ОБХОД АНТИЧИТА (YBA) ====================
--- Включается только когда мы летаем
 local bypassActive = false
 
 local function setupBypass()
     if bypassActive then return end
     bypassActive = true
     
-    -- 1. Скрываем скорость от античита
-    local oldIndex
-    oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
-        if not checkcaller() and flying then
-            local n = tostring(key)
-            if n == "AssemblyLinearVelocity" or n == "Velocity" or n == "AssemblyAngularVelocity" then
-                return Vector3.new(0, 0, 0)
-            end
-        end
-        return oldIndex(self, key)
-    end))
-
-    -- 2. Скрываем дистанцию
-    local oldMagnitude
-    oldMagnitude = hookmetamethod(Vector3.new(), "__index", newcclosure(function(self, key)
-        if not checkcaller() and flying and tostring(key) == "Magnitude" then
-            return 0
-        end
-        return oldMagnitude(self, key)
-    end))
-
-    -- 3. Игнорируем проверки через ремоуты
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        local method = getnamecallmethod()
-        if not checkcaller() and flying and (method == "FireServer" or method == "InvokeServer") then
-            local script = getcallingscript()
-            if script then
-                local scriptName = string.lower(tostring(script))
-                if scriptName:find("anti") or scriptName:find("cheat") or scriptName:find("check") or scriptName:find("protect") then
-                    return nil -- Блокируем отправку античиту
+    pcall(function()
+        local oldIndex
+        oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
+            if not checkcaller() and flying then
+                local n = tostring(key)
+                if n == "AssemblyLinearVelocity" or n == "Velocity" or n == "AssemblyAngularVelocity" then
+                    return Vector3.new(0, 0, 0)
                 end
             end
-        end
-        return oldNamecall(self, ...)
-    end))
+            return oldIndex(self, key)
+        end))
+    end)
+
+    pcall(function()
+        local oldMagnitude
+        oldMagnitude = hookmetamethod(Vector3.new(), "__index", newcclosure(function(self, key)
+            if not checkcaller() and flying and tostring(key) == "Magnitude" then
+                return 0
+            end
+            return oldMagnitude(self, key)
+        end))
+    end)
+
+    pcall(function()
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            local method = getnamecallmethod()
+            if not checkcaller() and flying and (method == "FireServer" or method == "InvokeServer") then
+                local script = getcallingscript()
+                if script then
+                    local scriptName = string.lower(tostring(script))
+                    if scriptName:find("anti") or scriptName:find("cheat") or scriptName:find("check") or scriptName:find("protect") then
+                        return nil
+                    end
+                end
+            end
+            return oldNamecall(self, ...)
+        end))
+    end)
 end
 
--- ==================== ИНТЕРФЕЙС ====================
-
--- Вкладка Main
+-- ==================== ВКЛАДКА MAIN ====================
 MainTab:CreateToggle({
    Name = "Fly (WASD)",
    CurrentValue = false,
@@ -137,14 +147,106 @@ MainTab:CreateSlider({
    Callback = function(Value) flySpeed = Value end,
 })
 
+MainTab:CreateSlider({
+   Name = "WalkSpeed",
+   Range = {16, 300},
+   Increment = 1,
+   Suffix = "spd",
+   CurrentValue = 16,
+   Flag = "WalkSpeed",
+   Callback = function(Value)
+       if player.Character and player.Character:FindFirstChild("Humanoid") then
+           player.Character.Humanoid.WalkSpeed = Value
+       end
+   end,
+})
+
+MainTab:CreateSlider({
+   Name = "Jump Power",
+   Range = {50, 500},
+   Increment = 10,
+   Suffix = "pwr",
+   CurrentValue = 50,
+   Flag = "JumpPower",
+   Callback = function(Value)
+       if player.Character and player.Character:FindFirstChild("Humanoid") then
+           player.Character.Humanoid.UseJumpPower = true
+           player.Character.Humanoid.JumpPower = Value
+       end
+   end,
+})
+
+MainTab:CreateToggle({
+   Name = "Bhop (Auto-Speed)",
+   CurrentValue = false,
+   Flag = "BhopToggle",
+   Callback = function(Value) isBhopping = Value end,
+})
+
+MainTab:CreateSlider({
+   Name = "Bhop Speed Increase",
+   Range = {1, 50},
+   Increment = 1,
+   Suffix = "+spd",
+   CurrentValue = 5,
+   Flag = "BhopSpeed",
+   Callback = function(Value) bhopSpeedIncrease = Value end,
+})
+
 MainTab:CreateToggle({
    Name = "Noclip",
    CurrentValue = false,
-   Flag = "NoclipEnabled",
+   Flag = "NoclipToggle",
    Callback = function(Value) noclipEnabled = Value end,
 })
 
--- Вкладка YBA
+-- ==================== ВКЛАДКА PLAYERS ====================
+local PlayerDropdown
+local function updatePlayerList()
+    local plrs = {}
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= player then table.insert(plrs, p.Name) end
+    end
+    if PlayerDropdown then PlayerDropdown:Refresh(plrs) end
+end
+
+PlayerDropdown = PlayersTab:CreateDropdown({
+   Name = "Select Player",
+   Options = {},
+   MultipleOptions = false,
+   Flag = "SelectedPlayer",
+   Callback = function(Option) end,
+})
+
+PlayersTab:CreateButton({
+   Name = "Teleport to Player",
+   Callback = function()
+       local targetName = PlayerDropdown.CurrentOption[1]
+       if targetName then
+           local targetPlayer = Players:FindFirstChild(targetName)
+           if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
+               if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                   player.Character.HumanoidRootPart.CFrame = targetPlayer.Character.HumanoidRootPart.CFrame
+                   Rayfield:Notify({Title = "Teleport", Content = "Телепорт к " .. targetName, Duration = 2})
+               end
+           end
+       end
+   end,
+})
+
+PlayersTab:CreateButton({
+   Name = "Refresh Player List",
+   Callback = function()
+       updatePlayerList()
+       Rayfield:Notify({Title = "ssssHUB", Content = "Список обновлен", Duration = 2})
+   end,
+})
+
+updatePlayerList()
+Players.PlayerAdded:Connect(updatePlayerList)
+Players.PlayerRemoving:Connect(updatePlayerList)
+
+-- ==================== ВКЛАДКА YBA BYPASS ====================
 YBATab:CreateToggle({
    Name = "YBA Fly (300 Max)",
    CurrentValue = false,
@@ -152,8 +254,8 @@ YBATab:CreateToggle({
    Callback = function(Value)
        flying = Value
        if flying then
-           setupBypass() -- Включаем обходы при старте
-           flySpeed = 300 -- Принудительно ставим 300
+           setupBypass()
+           flySpeed = 300
            startFly()
        else
            stopFly()
@@ -171,7 +273,32 @@ YBATab:CreateSlider({
    Callback = function(Value) flySpeed = Value end,
 })
 
--- ==================== ЛОГИКА ====================
+-- ==================== ВКЛАДКА FARM ====================
+FarmTab:CreateSlider({
+   Name = "Farm Radius",
+   Range = {10, 100},
+   Increment = 5,
+   Suffix = "studs",
+   CurrentValue = 50,
+   Flag = "FarmRange",
+   Callback = function(Value) farmRadius = Value end,
+})
+
+FarmTab:CreateToggle({
+   Name = "Auto-Farm Items (Collect)",
+   CurrentValue = false,
+   Flag = "FarmItems",
+   Callback = function(Value) farmItemsEnabled = Value end,
+})
+
+FarmTab:CreateToggle({
+   Name = "Auto-Farm NPC (Kill)",
+   CurrentValue = false,
+   Flag = "FarmNpc",
+   Callback = function(Value) farmNpcEnabled = Value end,
+})
+
+-- ==================== ЛОГИКА (ЦИКЛЫ) ====================
 
 -- Ноклип
 RunService.Stepped:Connect(function()
@@ -184,8 +311,9 @@ RunService.Stepped:Connect(function()
     end
 end)
 
--- Полет
+-- Управление полетом и Bhop
 RunService.RenderStepped:Connect(function()
+    -- Полет
     if flying and lv and ao and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
         local hrp = player.Character.HumanoidRootPart
         local dir = Vector3.new(0, 0, 0)
@@ -205,12 +333,69 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
--- Сброс при смерти
-player.CharacterAdded:Connect(function()
+-- Слушатель прыжка для Bhop
+UserInputService.JumpRequest:Connect(function()
+    if isBhopping and player.Character and player.Character:FindFirstChild("Humanoid") then
+        local hum = player.Character.Humanoid
+        currentBhopSpeed = currentBhopSpeed + bhopSpeedIncrease
+        hum.WalkSpeed = math.min(currentBhopSpeed, 500)
+    end
+end)
+
+-- Автофарм (в фоновом потоке)
+task.spawn(function()
+    while task.wait(0.2) do
+        if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+            local hrp = player.Character.HumanoidRootPart
+            
+            -- Фарм предметов
+            if farmItemsEnabled then
+                for _, obj in pairs(Workspace:GetDescendants()) do
+                    if (obj:IsA("BasePart") or obj:IsA("Tool")) and not obj:IsDescendantOf(player.Character) then
+                        if not obj.Anchored and obj.Name ~= "Baseplate" and obj.Name ~= "HumanoidRootPart" then
+                            local dist = (obj.Position - hrp.Position).Magnitude
+                            if dist <= farmRadius then
+                                pcall(function() obj.CFrame = hrp.CFrame end)
+                            end
+                        end
+                    end
+                end
+            end
+            
+            -- Фарм НПС
+            if farmNpcEnabled then
+                for _, obj in pairs(Workspace:GetDescendants()) do
+                    if obj:IsA("Humanoid") and obj.Parent ~= player.Character then
+                        local npcRoot = obj.Parent:FindFirstChild("HumanoidRootPart")
+                        if npcRoot then
+                            local dist = (npcRoot.Position - hrp.Position).Magnitude
+                            if dist <= farmRadius and obj.Health > 0 then
+                                pcall(function() obj.Health = 0 end) -- Убиваем
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- Респавн (сброс состояний)
+player.CharacterAdded:Connect(function(char)
+    char:WaitForChild("Humanoid")
+    task.wait(0.5)
+    
     flying = false
+    noclipEnabled = false
+    isBhopping = false
+    currentBhopSpeed = 16
     stopFly()
-    if Window and Window.Elements then
+    
+    -- Обновляем UI, чтобы ползунки не висели включенными
+    if Window.Elements then
         if Window.Elements["MainFly"] then Window.Elements["MainFly"]:Set(false) end
         if Window.Elements["YBAFly"] then Window.Elements["YBAFly"]:Set(false) end
+        if Window.Elements["NoclipToggle"] then Window.Elements["NoclipToggle"]:Set(false) end
+        if Window.Elements["BhopToggle"] then Window.Elements["BhopToggle"]:Set(false) end
     end
 end)
