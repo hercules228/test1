@@ -1,16 +1,16 @@
--- Подключаем красивую библиотеку Rayfield
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
-
 local player = game.Players.LocalPlayer
 local mouse = player:GetMouse()
+local uis = game:GetService("UserInputService")
 
--- Переменные состояний
+-- Состояния
 local flying = false
 local flySpeed = 50
-local lv = nil
-local ao = nil
+local lv, ao, att = nil, nil, nil
 local noclipEnabled = false
-local jumpPower = 50
+local isBhopping = false
+local bhopSpeed = 5
+local currentBhopSpeed = 0
 
 -- Создаем окно
 local Window = Rayfield:CreateWindow({
@@ -24,41 +24,55 @@ local Window = Rayfield:CreateWindow({
 local MainTab = Window:CreateTab("Main", 4483362458)
 local PlayersTab = Window:CreateTab("Players", 6031225145)
 
--- ==================== МЕХАНИКИ ====================
-
--- 1. ПОЛЕТ
+-- ==================== ПОЛЕТ ====================
 local function startFly()
-    if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
-    local hrp = player.Character.HumanoidRootPart
+    local char = player.Character
+    if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local hrp = char.HumanoidRootPart
     
     if lv then lv:Destroy() end
     if ao then ao:Destroy() end
+    if att then att:Destroy() end
+    
+    att = Instance.new("Attachment", hrp)
     
     lv = Instance.new("LinearVelocity")
     lv.MaxForce = math.huge
     lv.VectorVelocity = Vector3.new(0, 0, 0)
+    lv.Attachment0 = att
     lv.Parent = hrp
-    
-    local attachment = Instance.new("Attachment")
-    attachment.Parent = hrp
-    lv.Attachment0 = attachment
     
     ao = Instance.new("AlignOrientation")
     ao.MaxTorque = math.huge
     ao.PrimaryAxis = Vector3.new(0, 1, 0)
+    ao.Attachment0 = att
     ao.Parent = hrp
-    ao.Attachment0 = attachment
+    
+    -- Отключаем анимации (чтобы не болтался как дурак)
+    for _, anim in pairs(char:GetDescendants()) do
+        if anim:IsA("Animator") then
+            anim:Destroy() -- Или можно просто остановить все треки
+        end
+    end
 end
 
 local function stopFly()
     if lv then lv:Destroy() lv = nil end
     if ao then ao:Destroy() ao = nil end
+    if att then att:Destroy() att = nil end
+    -- Возвращаем анимации при приземлении
+    local char = player.Character
+    if char then
+        local animator = char:FindFirstChildOfClass("Humanoid"):FindFirstChildOfClass("Animator")
+        if not animator then
+            Instance.new("Animator", char:FindFirstChildOfClass("Humanoid"))
+        end
+    end
 end
 
 MainTab:CreateToggle({
-   Name = "Fly",
+   Name = "Fly (WASD)",
    CurrentValue = false,
-   Flag = "FlyEnabled",
    Callback = function(Value)
        flying = Value
        if flying then startFly() else stopFly() end
@@ -67,39 +81,71 @@ MainTab:CreateToggle({
 
 MainTab:CreateSlider({
    Name = "Fly Speed",
-   Range = {1, 500},
+   Range = {1, 300},
    Increment = 1,
    Suffix = "spd",
    CurrentValue = 50,
-   Flag = "FlySpeed",
    Callback = function(Value) flySpeed = Value end,
 })
 
--- 2. ИЗМЕНЕНИЕ ПРЫЖКА
-local JumpSlider = MainTab:CreateSlider({
+-- ==================== СКОРОСТЬ БЕГА ====================
+MainTab:CreateSlider({
+   Name = "WalkSpeed",
+   Range = {16, 300},
+   Increment = 1,
+   Suffix = "spd",
+   CurrentValue = 16,
+   Callback = function(Value)
+       if player.Character and player.Character:FindFirstChild("Humanoid") then
+           player.Character.Humanoid.WalkSpeed = Value
+       end
+   end,
+})
+
+-- ==================== ПРЫЖОК ====================
+MainTab:CreateSlider({
    Name = "Jump Power",
    Range = {50, 500},
    Increment = 10,
    Suffix = "pwr",
    CurrentValue = 50,
-   Flag = "JumpPower",
    Callback = function(Value)
-       jumpPower = Value
        if player.Character and player.Character:FindFirstChild("Humanoid") then
-           player.Character.Humanoid.JumpPower = Value
            player.Character.Humanoid.UseJumpPower = true
+           player.Character.Humanoid.JumpPower = Value
        end
    end,
 })
 
--- 3. НОКЛИП (проход сквозь стены)
+-- ==================== BHOP ====================
+MainTab:CreateToggle({
+   Name = "Bhop (Auto-Speed)",
+   CurrentValue = false,
+   Callback = function(Value) isBhopping = Value end,
+})
+
+MainTab:CreateSlider({
+   Name = "Bhop Speed Increase",
+   Range = {1, 50},
+   Increment = 1,
+   Suffix = "+spd",
+   CurrentValue = 5,
+   Callback = function(Value) bhopSpeed = Value end,
+})
+
+uis.JumpRequest:Connect(function()
+    if isBhopping and player.Character and player.Character:FindFirstChild("Humanoid") then
+        local hum = player.Character.Humanoid
+        currentBhopSpeed = currentBhopSpeed + bhopSpeed
+        hum.WalkSpeed = math.min(hum.WalkSpeed + bhopSpeed, 500) -- Лимит 500
+    end
+end)
+
+-- ==================== NOCLIP ====================
 local NoclipToggle = MainTab:CreateToggle({
    Name = "Noclip",
    CurrentValue = false,
-   Flag = "NoclipEnabled",
-   Callback = function(Value)
-       noclipEnabled = Value
-   end,
+   Callback = function(Value) noclipEnabled = Value end,
 })
 
 game:GetService("RunService").Stepped:Connect(function()
@@ -112,32 +158,49 @@ game:GetService("RunService").Stepped:Connect(function()
     end
 end)
 
--- 4. ТЕЛЕПОРТ К ИГРОКАМ
+-- ==================== FLING ====================
+PlayersTab:CreateButton({
+   Name = "Fling All Players (Dangerous)",
+   Callback = function()
+       for _, p in pairs(game.Players:GetPlayers()) do
+           if p ~= player and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+               local hrp = player.Character.HumanoidRootPart
+               local targetHrp = p.Character.HumanoidRootPart
+               
+               -- Логика флинга (создание безумной скорости)
+               local bv = Instance.new("BodyVelocity")
+               bv.Velocity = Vector3.new(math.huge, math.huge, math.huge) -- Бесконечная скорость
+               bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+               bv.Parent = targetHrp
+               
+               task.delay(0.1, function()
+                   if bv then bv:Destroy() end
+               end)
+               
+               Rayfield:Notify({Title = "Fling", Content = "Отправил в космос: " .. p.Name, Duration = 2})
+           end
+       end
+   end,
+})
+
+-- ==================== ТЕЛЕПОРТ ====================
 local PlayerDropdown
 
 local function updatePlayerList()
     local plrs = {}
     for _, p in pairs(game.Players:GetPlayers()) do
-        if p ~= player then
-            table.insert(plrs, p.Name)
-        end
+        if p ~= player then table.insert(plrs, p.Name) end
     end
-    if PlayerDropdown then
-        PlayerDropdown:Refresh(plrs)
-    end
+    if PlayerDropdown then PlayerDropdown:Refresh(plrs) end
 end
 
--- Создаем выпадающий список
 PlayerDropdown = PlayersTab:CreateDropdown({
    Name = "Select Player",
    Options = {},
-   CurrentOption = {},
    MultipleOptions = false,
-   Flag = "SelectedPlayer",
    Callback = function(Option) end,
 })
 
--- Кнопка телепорта
 PlayersTab:CreateButton({
    Name = "Teleport to Player",
    Callback = function()
@@ -145,64 +208,50 @@ PlayersTab:CreateButton({
        if targetName then
            local targetPlayer = game.Players:FindFirstChild(targetName)
            if targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart") then
-               if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                   player.Character.HumanoidRootPart.CFrame = targetPlayer.Character.HumanoidRootPart.CFrame
-                   Rayfield:Notify({
-                       Title = "ssssHUB",
-                       Content = "Телепорт к " .. targetName,
-                       Duration = 3,
-                   })
-               end
-           else
-               Rayfield:Notify({
-                   Title = "Ошибка",
-                   Content = "Игрок не найден или мертв",
-                   Duration = 3,
-               })
+               player.Character.HumanoidRootPart.CFrame = targetPlayer.Character.HumanoidRootPart.CFrame
            end
        end
    end,
 })
 
--- Кнопка обновления списка
 PlayersTab:CreateButton({
    Name = "Refresh Player List",
    Callback = function()
        updatePlayerList()
-       Rayfield:Notify({
-           Title = "ssssHUB",
-           Content = "Список игроков обновлен",
-           Duration = 2,
-       })
+       Rayfield:Notify({Title = "ssssHUB", Content = "Список обновлен", Duration = 2})
    end,
 })
 
--- Инициализация списка при запуске
 updatePlayerList()
-
--- Автообновление списка при заходе/выходе игроков
 game.Players.PlayerAdded:Connect(updatePlayerList)
 game.Players.PlayerRemoving:Connect(updatePlayerList)
 
--- ==================== ОСНОВНОЙ ЦИКЛ (ФИЗИКА) ====================
+-- ==================== ЦИКЛ (ФИЗИКА) ====================
 game:GetService("RunService").RenderStepped:Connect(function()
-    -- Полет
     if flying and lv and ao and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
         local hrp = player.Character.HumanoidRootPart
-        local direction = (mouse.Hit.p - hrp.Position).Unit
-        lv.VectorVelocity = direction * flySpeed
-        ao.CFrame = CFrame.new(hrp.Position, hrp.Position + direction)
+        local dir = Vector3.new(0, 0, 0)
+        
+        -- Управление WASD
+        if uis:IsKeyDown(Enum.KeyCode.W) then dir = dir + workspace.CurrentCamera.CFrame.LookVector end
+        if uis:IsKeyDown(Enum.KeyCode.S) then dir = dir - workspace.CurrentCamera.CFrame.LookVector end
+        if uis:IsKeyDown(Enum.KeyCode.A) then dir = dir - workspace.CurrentCamera.CFrame.RightVector end
+        if uis:IsKeyDown(Enum.KeyCode.D) then dir = dir + workspace.CurrentCamera.CFrame.RightVector end
+        if uis:IsKeyDown(Enum.KeyCode.Space) then dir = dir + Vector3.new(0, 1, 0) end
+        if uis:IsKeyDown(Enum.KeyCode.LeftShift) then dir = dir - Vector3.new(0, 1, 0) end
+        
+        if dir.Magnitude > 0 then
+            lv.VectorVelocity = dir.Unit * flySpeed
+        else
+            lv.VectorVelocity = Vector3.new(0, 0, 0)
+        end
     end
 end)
 
--- Защита при смерти (респавн)
-player.CharacterAdded:Connect(function(char)
-    char:WaitForChild("Humanoid")
-    task.wait(0.5)
-    char.Humanoid.JumpPower = jumpPower
-    char.Humanoid.UseJumpPower = true
-    if flying then
-        flying = false
-        stopFly()
-    end
+-- Респавн (сброс)
+player.CharacterAdded:Connect(function()
+    flying = false
+    noclipEnabled = false
+    currentBhopSpeed = 0
+    stopFly()
 end)
