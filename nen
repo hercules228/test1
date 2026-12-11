@@ -1,0 +1,26 @@
+// 1. Функция хеширования
+function makeHash(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).toUpperCase().padStart(8, "0");
+}
+
+// 2. Функция генерации маркера
+function makeMarkerName(seed) {
+  const partsA = ["NEO", "BIO", "GEN", "VIR", "CYT", "LUM", "ARC", "NEX"];
+  const partsB = ["A", "E", "I", "O", "U", "Y"];
+  const partsC = ["RIN", "TAL", "NEX", "MOR", "VEX", "LIN", "SAR", "DOR"];
+  
+  const hash = makeHash(seed);
+  const a = parseInt(hash.slice(0, 2), 16) % partsA.length;
+  const b = parseInt(hash.slice(2, 4), 16) % partsB.length;
+  const c = parseInt(hash.slice(4, 6), 16) % partsC.length;
+  
+  return partsA[a] + partsB[b] + partsC[c];
+}
+
+// 3. Вызов с нашим seed
+console.log(makeMarkerName("expedition-genome-05"));
